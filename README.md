@@ -66,3 +66,7 @@ server.js           静的配信 + ファイル一覧 / 一括リネーム API
 icon.svg            アプリアイコン
 Start.command / Stop.command / Start.bat / Stop.bat  起動・停止スクリプト
 ```
+
+【YouTube解説動画】  
+日本語版：https://youtu.be/plGqRchvgdc  
+英語版：https://youtu.be/NiVTe3RcnTM  
