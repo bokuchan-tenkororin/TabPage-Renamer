@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>TabPage Renamer v1.0.0</title>
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="preload" href="/css/style.css" as="style">
+<link rel="preload" href="/js/i18n.js" as="script">
+<link rel="preload" href="/js/icons.js" as="script">
+<link rel="preload" href="/js/api.js" as="script">
+<link rel="preload" href="/js/app.js" as="script">
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<!-- ============ Title bar ============ -->
+<header class="titlebar" id="titlebar">
+  <div class="title-left">
+    <img class="app-icon" src="/icon.svg" alt="" width="22" height="22">
+    <span class="app-title">TabPage Renamer v1.0.0</span>
+  </div>
+  <div class="title-right">
+    <div class="seg lang-seg" id="lang-seg" role="group" data-i18n-title="tb.lang">
+      <button type="button" data-lang="ja">JA</button><span class="seg-slash">/</span><button type="button" data-lang="en">EN</button>
+    </div>
+    <button type="button" class="tb-btn" id="theme-btn" data-i18n-title="tb.theme"></button>
+  </div>
+</header>
+
+<!-- ============ Menu bar ============ -->
+<nav class="menubar" id="menubar">
+  <button type="button" class="mb-btn" id="mb-sidebar" data-i18n-title="menu.sidebar"><span class="mb-ico">▤</span></button>
+  <span class="mb-sep"></span>
+  <button type="button" class="mb-btn" id="mb-refresh" data-i18n-title="menu.refresh"><span class="mb-ico">⟳</span></button>
+</nav>
+
+<!-- ============ Workspace ============ -->
+<div class="workspace" id="workspace">
+
+  <aside class="sidebar" id="sidebar">
+    <div class="side-head" data-i18n-title="side.tree.hint">
+      <span class="side-head-ico">▤</span>
+      <span data-i18n="side.tree"></span>
+    </div>
+    <div class="tree" id="tree"></div>
+  </aside>
+  <div class="side-resizer" id="side-resizer" role="separator" tabindex="0" data-i18n-title="resizer.side"></div>
+
+  <main class="app" id="app">
+
+    <!-- ============ Settings (one row) ============ -->
+    <section class="settings" id="settings">
+
+      <div class="setting-card fixed" id="card-mode">
+        <div class="card-head"><span class="card-title" data-i18n="mode.title"></span></div>
+        <div class="radio-row" id="mode-row">
+          <label class="radio-item"><input type="radio" name="mode" value="seq" checked><span data-i18n="mode.seq"></span></label>
+          <label class="radio-item"><input type="radio" name="mode" value="replace"><span data-i18n="mode.replace"></span></label>
+        </div>
+      </div>
+
+      <div class="setting-card fixed" id="card-target">
+        <div class="card-head"><span class="card-title" data-i18n="target.title"></span></div>
+        <div class="radio-row" id="target-row">
+          <label class="radio-item"><input type="radio" name="target" value="file" checked><span data-i18n="target.file"></span></label>
+          <label class="radio-item"><input type="radio" name="target" value="folder"><span data-i18n="target.folder"></span></label>
+        </div>
+      </div>
+
+      <div class="setting-card fixed" id="card-part">
+        <div class="card-head"><span class="card-title" data-i18n="part.title"></span></div>
+        <div class="radio-row" id="part-row">
+          <label class="radio-item"><input type="radio" name="part" value="name" checked data-i18n-title="part.name.tip"><span data-i18n="part.name"></span></label>
+          <label class="radio-item"><input type="radio" name="part" value="ext" data-i18n-title="part.ext.tip"><span data-i18n="part.ext"></span></label>
+          <label class="radio-item"><input type="radio" name="part" value="both" data-i18n-title="part.both.tip"><span data-i18n="part.both"></span></label>
+        </div>
+      </div>
+
+      <div class="setting-card flexible" id="card-detail1">
+        <div class="card-head"><span class="card-title" id="detail-title" data-i18n="seq.title1"></span></div>
+        <div class="detail-panel" id="panel-seq1">
+          <div class="field-col">
+            <label class="field"><span data-i18n="seq.prefix"></span><input type="text" id="seq-prefix" autocomplete="off" spellcheck="false"></label>
+            <label class="field"><span data-i18n="seq.suffix"></span><input type="text" id="seq-suffix" autocomplete="off" spellcheck="false"></label>
+          </div>
+        </div>
+        <div class="detail-panel" id="panel-replace" hidden>
+          <div class="field-col">
+            <label class="field"><span data-i18n="rep.before"></span><input type="text" id="rep-before" autocomplete="off" spellcheck="false"></label>
+            <label class="field"><span data-i18n="rep.after"></span><input type="text" id="rep-after" autocomplete="off" spellcheck="false"></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="setting-card fixed" id="card-detail2">
+        <div class="card-head"><span class="card-title" data-i18n="seq.title2"></span></div>
+        <div class="detail-panel" id="panel-seq2">
+          <div class="field-col">
+            <label class="field"><span data-i18n="seq.start"></span><input type="number" id="seq-start" value="1" min="0" step="1"></label>
+            <label class="field"><span data-i18n="seq.digits"></span><input type="number" id="seq-digits" value="3" min="1" max="10" step="1"></label>
+            <label class="field"><span data-i18n="seq.step"></span><input type="number" id="seq-step" value="1" step="1"></label>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ============ Rename box ============ -->
+    <section class="rename-section" id="rename-section">
+      <div class="rename-toolbar">
+        <div class="toolbar-left">
+          <button type="button" class="btn" id="btn-add"><span class="btn-ico">＋</span><span data-i18n="btn.add"></span></button>
+          <button type="button" class="btn" id="btn-remove"><span class="btn-ico">－</span><span data-i18n="btn.remove"></span></button>
+          <button type="button" class="btn" id="btn-clear"><span class="btn-ico">×</span><span data-i18n="btn.clear"></span></button>
+          <span class="tb-sep"></span>
+          <button type="button" class="mb-btn" id="mb-undo" data-i18n-title="menu.undo"><span class="mb-ico">↶</span></button>
+          <button type="button" class="mb-btn" id="mb-redo" data-i18n-title="menu.redo"><span class="mb-ico">↷</span></button>
+          <span class="target-hint" id="target-hint"></span>
+        </div>
+        <div class="toolbar-right">
+          <div class="seg zoom-seg" role="group" data-i18n-title="tb.zoom">
+            <button type="button" id="zoom-out">−</button>
+            <span class="zoom-label" id="zoom-label">100%</span>
+            <button type="button" id="zoom-in">＋</button>
+          </div>
+          <button type="button" class="btn primary" id="btn-start" data-i18n="btn.start"></button>
+        </div>
+      </div>
+
+      <div class="rename-box" id="rename-box">
+        <div class="pane">
+          <div class="pane-head">
+            <span class="pane-title" data-i18n="box.before"></span>
+            <span class="pane-count" id="count-before">0</span>
+            <span class="pane-hint" data-i18n="box.beforeHint"></span>
+          </div>
+          <div class="list" id="list-before" tabindex="0"></div>
+        </div>
+        <div class="pane-divider" id="pane-divider" role="separator" tabindex="0" aria-label="区切り線" data-i18n-title="divider.tip"></div>
+        <div class="pane">
+          <div class="pane-head">
+            <span class="pane-title" data-i18n="box.after"></span>
+            <span class="pane-count" id="count-after">0</span>
+            <span class="pane-hint" data-i18n="box.afterHint"></span>
+          </div>
+          <div class="list" id="list-after" tabindex="0"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="picker-root"></div>
+<div id="toast-root" class="toast-root"></div>
+
+<script src="/js/i18n.js"></script>
+<script src="/js/icons.js"></script>
+<script src="/js/api.js"></script>
+<script src="/js/app.js"></script>
+</body>
+</html>
