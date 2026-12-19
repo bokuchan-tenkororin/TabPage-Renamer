@@ -126,31 +126,33 @@
     return replaceAll(item.name, from, to);           // name & extension
   }
 
-  function diffHtml(oldStr, newStr) {
-    if (oldStr === newStr) return esc(newStr);
-    let p = 0;
-    while (p < oldStr.length && p < newStr.length && oldStr[p] === newStr[p]) p++;
-    let s = 0;
-    while (s < oldStr.length - p && s < newStr.length - p &&
-      oldStr[oldStr.length - 1 - s] === newStr[newStr.length - 1 - s]) s++;
-    const head = newStr.slice(0, p);
-    const mid = newStr.slice(p, newStr.length - s);
-    const tail = s ? newStr.slice(newStr.length - s) : '';
-    return esc(head) + (mid ? '<mark>' + esc(mid) + '</mark>' : '') + esc(tail);
-  }
-
   /* ---------------- rendering ---------------- */
   const listBefore = $('#list-before');
   const listAfter = $('#list-after');
 
+  // Keep the before/after panes scrolled together.
+  let syncingScroll = false;
+  [listBefore, listAfter].forEach((list) => {
+    list.addEventListener('scroll', () => {
+      if (syncingScroll) return;
+      const other = list === listBefore ? listAfter : listBefore;
+      if (other.scrollTop === list.scrollTop && other.scrollLeft === list.scrollLeft) return;
+      syncingScroll = true;
+      other.scrollTop = list.scrollTop;
+      other.scrollLeft = list.scrollLeft;
+      requestAnimationFrame(() => { syncingScroll = false; });
+    });
+  });
+
   function emptyHtml(which) {
     return '<div class="empty-state"><div class="big">' + (which === 'before' ? '＋' : '→') + '</div>' +
       '<div>' + esc(t(which === 'before' ? 'box.emptyBefore' : 'box.emptyAfter')) + '</div>' +
-      '<div class="sub">' + esc(t('box.emptySub')) + '</div></div>';
+      // The registration hint belongs to the "before" pane only.
+      (which === 'before' ? '<div class="sub">' + esc(t('box.emptySub')) + '</div>' : '') + '</div>';
   }
-  function rowHtml(item, display, oldName) {
+  function rowHtml(item, display) {
     const sel = S.selected.has(item.id) ? ' selected' : '';
-    const shown = oldName == null ? esc(display) : diffHtml(oldName, display);
+    const shown = esc(display);
     return '<div class="row' + sel + '" draggable="true" data-id="' + esc(item.id) + '" title="' + esc(item.path) + '">' +
       '<span class="handle">⠿</span>' + (item.isDir ? IC.folder : IC.file) +
       '<span class="name">' + shown + '</span>' +
@@ -171,7 +173,7 @@
     $('#count-before').textContent = String(n);
     $('#count-after').textContent = String(n);
     listBefore.innerHTML = n ? S.items.map((it) => rowHtml(it, it.name)).join('') : emptyHtml('before');
-    listAfter.innerHTML = n ? S.items.map((it, i) => rowHtml(it, preview(it, i), it.name)).join('') : emptyHtml('after');
+    listAfter.innerHTML = n ? S.items.map((it, i) => rowHtml(it, preview(it, i))).join('') : emptyHtml('after');
     if (lastZoomApplied !== S.zoom) {
       lastZoomApplied = S.zoom;
       [listBefore, listAfter].forEach((el) => { el.style.zoom = String(S.zoom / 100); });
@@ -181,7 +183,7 @@
 
   /* ---------------- selection / internal drag ---------------- */
   let lastSelId = null;
-  let dragId = null;
+  let dragIds = [];
   let picking = false;
   let treeDrag = null;
   let treeAnchor = null;
@@ -217,14 +219,18 @@
     const types = e.dataTransfer && e.dataTransfer.types ? Array.from(e.dataTransfer.types) : [];
     return types.includes('Files');
   }
-  function reorder(fromId, toId, before) {
-    const from = S.items.findIndex((x) => x.id === fromId);
-    if (from < 0) return;
-    const [it] = S.items.splice(from, 1);
-    let to = toId ? S.items.findIndex((x) => x.id === toId) : -1;
-    if (to < 0) to = S.items.length;
+  // Move the dragged group (preserving its internal order) to the
+  // insertion point next to toId in the remaining items.
+  function reorder(fromIds, toId, before) {
+    const dragged = S.items.filter((x) => fromIds.includes(x.id));
+    if (!dragged.length) return;
+    if (toId && fromIds.includes(toId)) return;   // dropped onto the group itself
+    const rest = S.items.filter((x) => !fromIds.includes(x.id));
+    let to = toId ? rest.findIndex((x) => x.id === toId) : -1;
+    if (to < 0) to = rest.length;
     else if (!before) to++;
-    S.items.splice(to, 0, it);
+    rest.splice(to, 0, ...dragged);
+    S.items = rest;
     render();
   }
 
@@ -245,17 +251,30 @@
     list.addEventListener('dragstart', (e) => {
       const row = e.target.closest('.row');
       if (!row) return;
-      dragId = row.dataset.id;
+      const id = row.dataset.id;
+      // Dragging an unselected row selects it alone (Finder-style);
+      // dragging a selected row moves the whole selection together.
+      // Update classes in place instead of re-rendering: rebuilding the
+      // row's DOM mid-dragstart can abort the drag in some browsers.
+      if (!S.selected.has(id)) {
+        S.selected = new Set([id]);
+        lastSelId = id;
+        $$('.row.selected').forEach((r) => r.classList.remove('selected'));
+      }
+      dragIds = S.items.filter((x) => S.selected.has(x.id)).map((x) => x.id);
+      if (!dragIds.includes(id)) dragIds = [id];
       e.dataTransfer.effectAllowed = 'move';
-      try { e.dataTransfer.setData('text/plain', 'tpr:' + dragId); } catch { /* ignore */ }
-      $$('.row[data-id="' + CSS.escape(dragId) + '"]').forEach((r) => r.classList.add('dragging'));
+      try { e.dataTransfer.setData('text/plain', 'tpr:' + dragIds.join(',')); } catch { /* ignore */ }
+      $$('.row').forEach((r) => {
+        if (dragIds.includes(r.dataset.id)) { r.classList.add('dragging'); r.classList.add('selected'); }
+      });
     });
     list.addEventListener('dragover', (e) => {
-      if (dragId) {
+      if (dragIds.length) {
         e.preventDefault();
         e.stopPropagation();
         const row = e.target.closest('.row');
-        if (row && row.dataset.id !== dragId) {
+        if (row && !dragIds.includes(row.dataset.id)) {
           const r = row.getBoundingClientRect();
           const before = e.clientY < r.top + r.height / 2;
           // dragover fires continuously: only touch the DOM when the
@@ -270,12 +289,9 @@
         } else if (indicatorKey) {
           clearInsertIndicators();
         }
-      } else if (treeDrag && !dragId) {
+      } else if (treeDrag) {
         e.preventDefault();
         e.stopPropagation();
-        $('#rename-box').classList.add('drop-active');
-      } else if (hasExternalFiles(e)) {
-        e.preventDefault();
         $('#rename-box').classList.add('drop-active');
       }
     });
@@ -283,27 +299,27 @@
       if (!list.contains(e.relatedTarget)) $('#rename-box').classList.remove('drop-active');
     });
     list.addEventListener('drop', (e) => {
-      if (dragId) {
+      if (dragIds.length) {
         e.preventDefault();
         e.stopPropagation();
         const row = e.target.closest('.row');
-        const id = dragId;
-        let before = true;
-        if (row && row.dataset.id !== id) {
+        const ids = dragIds;
+        if (row && ids.includes(row.dataset.id)) {
+          // Dropped back onto the dragged group: leave the order unchanged.
+        } else if (row) {
           const r = row.getBoundingClientRect();
-          before = e.clientY < r.top + r.height / 2;
-          reorder(id, row.dataset.id, before);
+          reorder(ids, row.dataset.id, e.clientY < r.top + r.height / 2);
         } else {
-          reorder(id, null, false);
+          reorder(ids, null, false);
         }
-        dragId = null;
+        dragIds = [];
         clearIndicators();
         $('#rename-box').classList.remove('drop-active');
       }
     });
   });
   document.addEventListener('dragend', () => {
-    dragId = null;
+    dragIds = [];
     clearIndicators();
     $('#rename-box').classList.remove('drop-active');
   });
@@ -489,134 +505,32 @@
     }
   }
 
-  /* ---------------- external drag & drop ---------------- */
-  async function handleExternalDrop(e) {
-    e.preventDefault();
-    e.stopPropagation();
-    $('#rename-box').classList.remove('drop-active');
-    if (dragId) return;
-
-    const dt = e.dataTransfer;
-    const items = Array.from((dt && dt.items) || []).filter((x) => x.kind === 'file');
-    const pool = Array.from((dt && dt.files) || []);
-    let rawEntries = items.map((it) => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null)).filter(Boolean);
-    if (!rawEntries.length) {
-      rawEntries = pool.map((f) => ({ name: f.name, fullPath: '/' + f.name, isDirectory: false }));
-    }
-    if (!rawEntries.length) return;
-    // Keep size / mtime from the dropped File objects so the server can find
-    // the real path even when the base folder is not the containing folder.
-    const entries = rawEntries.map((en) => {
-      const out = { name: en.name, fullPath: en.fullPath, isDirectory: !!en.isDirectory, size: null, mtime: null };
-      if (!out.isDirectory) {
-        const i = pool.findIndex((f) => f.name === en.name);
-        if (i >= 0) { out.size = pool[i].size; out.mtime = pool[i].lastModified; pool.splice(i, 1); }
-      }
-      return out;
-    });
-
-    const dirs = entries.filter((x) => x.isDirectory);
-    const files = entries.filter((x) => !x.isDirectory);
-    if (dirs.length && files.length) { toast(t('toast.mixed'), 'err'); return; }
-    const type = dirs.length ? 'folder' : 'file';
-    if (S.items.length && S.items.some((x) => !!x.isDir !== (type === 'folder'))) {
-      toast(t('toast.mixed'), 'err'); return;
-    }
-    if (S.target !== type) {
-      S.target = type;
-      syncRadios();
-      saveSettings();
-    }
-
-    let { resolved, missing } = await resolveDropped(entries, S.baseDir);
-    if (missing.length) {
-      // No folder dialog: search the filesystem for name + size + mtime.
-      toast(t('toast.searching'));
-      const roots = [];
-      if (S.baseDir) roots.push(S.baseDir);
-      if (S.info.home) roots.push(S.info.home);
-      if (S.info.platform === 'darwin') roots.push('/Volumes');
-      let located = null;
-      try {
-        located = await API.locate(missing.map((en, i) => ({
-          id: i, name: en.name, size: en.size, mtime: en.mtime, isDir: en.isDirectory,
-        })), roots);
-      } catch (err) {
-        toast(t('toast.err', { msg: err.message }), 'err');
-      }
-      const byId = new Map(((located && located.items) || []).map((x) => [x.id, x]));
-      for (let i = 0; i < missing.length; i++) {
-        const en = missing[i];
-        const matches = (byId.get(i) && byId.get(i).matches) || [];
-        if (!matches.length) { toast(t('toast.notFound', { name: en.name }), 'err'); continue; }
-        let pick = matches[0];
-        if (matches.length > 1) {
-          pick = await chooseMatch(en.name, matches);
-          if (!pick) continue;
-        }
-        resolved.push({ name: baseOf(pick.path), path: pick.path, isDir: pick.isDir });
-      }
-    }
-    if (resolved.length) addItems(resolved);
-  }
-  async function resolveDropped(entries, base) {
-    if (!base) return { resolved: [], missing: entries.slice() };
-    // Stat all candidates in parallel instead of one round-trip per item.
-    const settled = await Promise.all(entries.map(async (en) => {
-      const rel = (en.fullPath && en.fullPath !== '/' ? en.fullPath : '/' + en.name).replace(/^[\\/]+/, '');
-      const p = joinPath(base, rel);
-      try {
-        const st = await API.stat(p);
-        return { name: st.name, path: st.path, isDir: st.isDir };
-      } catch {
-        return null;
-      }
-    }));
-    const resolved = [];
-    const missing = [];
-    settled.forEach((item, i) => { if (item) resolved.push(item); else missing.push(entries[i]); });
-    return { resolved, missing };
-  }
-  function chooseMatch(name, matches) {
-    return new Promise((resolve) => {
-      pickerRoot.innerHTML =
-        '<div class="overlay"><div class="modal" role="dialog" aria-modal="true">' +
-        '<div class="modal-head"><span>' + esc(t('choose.title')) + '</span>' +
-        '<button type="button" class="modal-close" data-act="cancel">×</button></div>' +
-        '<div class="picker-list">' + matches.map((m, i) =>
-          '<label class="pick-row' + (m.isDir ? ' isdir' : '') + '">' +
-          '<input type="radio" name="cand" value="' + i + '"' + (i === 0 ? ' checked' : '') + '>' +
-          (m.isDir ? IC.folder : IC.file) +
-          '<span class="pname" title="' + esc(m.path) + '">' + esc(m.path) + '</span></label>').join('') +
-        '</div><div class="picker-foot"><span class="picker-status">' + esc(name) + '</span>' +
-        '<div class="toolbar-right">' +
-        '<button type="button" class="btn" data-act="cancel">' + esc(t('picker.cancel')) + '</button>' +
-        '<button type="button" class="btn primary" data-act="ok">' + esc(t('btn.add')) + '</button>' +
-        '</div></div></div></div>';
-      const done = (val) => { pickerRoot.innerHTML = ''; pickerRoot.onclick = null; resolve(val); };
-      pickerRoot.onclick = (ev) => {
-        if (ev.target.classList.contains('overlay') || ev.target.closest('[data-act="cancel"]')) return done(null);
-        if (ev.target.closest('[data-act="ok"]')) {
-          const sel = pickerRoot.querySelector('input[name="cand"]:checked');
-          done(sel ? matches[Number(sel.value)] : null);
-        }
-      };
-    });
-  }
+  /* ---------------- sidebar drag & drop ---------------- */
+  // Registration drags come only from the left sidebar tree (treeDrag);
+  // dragging files/folders in from Finder/Explorer is not accepted.
   $('#rename-box').addEventListener('dragover', (e) => {
-    if (!dragId && (treeDrag || hasExternalFiles(e))) {
+    if (!dragIds.length && treeDrag) {
       e.preventDefault(); $('#rename-box').classList.add('drop-active');
     }
   });
   $('#rename-box').addEventListener('drop', (e) => {
-    if (dragId) return;
+    if (dragIds.length) return;
     if (treeDrag) {
       e.preventDefault(); e.stopPropagation();
       addItems(treeDrag); treeDrag = null;
       $('#rename-box').classList.remove('drop-active');
-      return;
     }
-    if (hasExternalFiles(e)) handleExternalDrop(e);
+  });
+  // Reject external file drags everywhere: no drop cursor over the app,
+  // and stop the browser from navigating to a file dropped outside the box.
+  document.addEventListener('dragover', (e) => {
+    if (hasExternalFiles(e)) {
+      e.preventDefault();
+      try { e.dataTransfer.dropEffect = 'none'; } catch { /* ignore */ }
+    }
+  });
+  document.addEventListener('drop', (e) => {
+    if (hasExternalFiles(e)) e.preventDefault();
   });
 
   /* ---------------- process ---------------- */
@@ -842,10 +756,32 @@
       if (e.shiftKey && treeAnchor) {
         const nodes = $$('#tree .tree-node:not(.loading)');
         const a = nodes.findIndex((n) => n.dataset.path === treeAnchor);
-        const b = nodes.indexOf(node);
-        if (a >= 0 && b >= 0) {
-          const [lo, hi] = a < b ? [a, b] : [b, a];
-          S.treeSelection = new Set(nodes.slice(lo, hi + 1).map((n) => n.dataset.path));
+        // Range-select within the anchor's own listing when both ends are
+        // siblings. The flattened tree also contains the anchor folder's
+        // expanded children (and descendants of collapsed subtrees that are
+        // still in the DOM), which would otherwise be swept into the range
+        // invisibly: selecting sibling folders A..C also selected A's files,
+        // and dropping them then failed with "files and folders cannot be
+        // mixed" even though only folders appeared selected.
+        const containerOf = (n) => n.parentElement && n.parentElement.parentElement;
+        const siblings = a >= 0 ? nodes.filter((n) => containerOf(n) === containerOf(nodes[a])) : [];
+        const sa = siblings.indexOf(nodes[a]);
+        const sb = siblings.indexOf(node);
+        if (sa >= 0 && sb >= 0) {
+          const [lo, hi] = sa < sb ? [sa, sb] : [sb, sa];
+          S.treeSelection = new Set(siblings.slice(lo, hi + 1).map((n) => n.dataset.path));
+        } else if (a >= 0 && nodes.indexOf(node) >= 0) {
+          // Cross-folder range: visible rows only, so collapsed subtrees
+          // (present in the DOM but hidden) are not selected invisibly.
+          const visible = nodes.filter((n) => !n.closest('.tree-children[hidden]'));
+          const va = visible.findIndex((n) => n.dataset.path === treeAnchor);
+          const vb = visible.indexOf(node);
+          if (va >= 0 && vb >= 0) {
+            const [lo, hi] = va < vb ? [va, vb] : [vb, va];
+            S.treeSelection = new Set(visible.slice(lo, hi + 1).map((n) => n.dataset.path));
+          } else {
+            S.treeSelection = new Set([path]);
+          }
         } else {
           S.treeSelection = new Set([path]);
         }
@@ -866,13 +802,8 @@
       node.classList.add('active');
       applyTreeSelection();
       toast(t('toast.baseSet', { path: S.baseDir }));
-      // clicking the folder row itself behaves like clicking its expand button
-      if (isDir) {
-        const folderToggle = node.querySelector('.tree-toggle');
-        if (folderToggle && !folderToggle.classList.contains('empty')) {
-          await toggleNode(path, folderToggle);
-        }
-      }
+      // Clicking the row only selects / sets the base folder; folders open
+      // solely via their ▶ toggle button.
     });
     tree.addEventListener('dblclick', (e) => {
       const node = e.target.closest('.tree-node');

@@ -165,13 +165,24 @@ async function apiStat(q) {
  * The browser never reveals the real path of a dropped file, so the client
  * sends name + size + mtime and the server searches the filesystem for a
  * matching entry. This replaces the old "pick a folder" dialog. */
-const SEARCH_SKIP = new Set([
+// Direct children of a search root with these names (system trees like
+// ~/Library or /System) are not descended into, purely to keep the walk
+// fast. The same names deeper in the tree (e.g. a project folder literally
+// named "Library") must remain searchable, so this set only applies at
+// depth 0. A few heavy VCS/cache trees are skipped at any depth instead.
+const SEARCH_SKIP_ROOT = new Set([
   'node_modules', '.git', '.svn', '.hg', '.Trash', 'Library', 'Applications',
   'System', 'private', 'dev', 'proc', 'sys', 'cores', 'Volumes',
   '.Spotlight-V100', '.fseventsd', '.DocumentRevisions-V100', '.TemporaryItems',
 ]);
-const SEARCH_MAX_DEPTH = 12;
-const SEARCH_MAX_VISITED = 400000;
+const SEARCH_SKIP_ANY = new Set([
+  'node_modules', '.git', '.svn', '.hg', '.Trash',
+  '.Spotlight-V100', '.fseventsd', '.DocumentRevisions-V100', '.TemporaryItems',
+]);
+const SEARCH_MAX_DEPTH = 20;
+// The time budget is the primary limiter; this cap only stops pathological
+// walks (e.g. symlink cycles) from running past it in directory counts.
+const SEARCH_MAX_VISITED = 2000000;
 const SEARCH_MTIME_TOLERANCE = 3000;
 const SEARCH_CONCURRENCY = 16;
 let locateBusy = false;
@@ -230,17 +241,27 @@ async function opLocateInner(body) {
 
   const budget = Math.min(20000, Math.max(500, Number(body.timeout) || 8000));
   const started = Date.now();
-  const stack = [];
-  for (let i = rootsList.length - 1; i >= 0; i--) stack.push({ dir: rootsList[i], depth: 0 });
+  // One DFS stack per root, worked round-robin: with a single shared stack
+  // the first root's tree can eat the whole visited/time budget before
+  // later roots (e.g. /Volumes) are ever explored.
+  const stacks = rootsList.map((r) => [{ dir: r, depth: 0 }]);
   const visitedDirs = new Set();
+  const seenLinkTargets = new Set();
   let visited = 0;
+  let rr = 0;
   const allStrict = () => wanted.every((w) => w.strict.length);
 
   // Walk up to SEARCH_CONCURRENCY directories in parallel (one readdir at a
   // time was latency-bound on large trees); the deadline / visited caps are
   // re-checked between batches.
-  while (stack.length && Date.now() - started < budget && visited < SEARCH_MAX_VISITED) {
+  while (Date.now() - started < budget && visited < SEARCH_MAX_VISITED) {
     if (allStrict()) break;
+    let stack = null;
+    for (let k = 0; k < stacks.length; k++) {
+      const s = stacks[(rr + k) % stacks.length];
+      if (s.length) { stack = s; rr = (rr + k + 1) % stacks.length; break; }
+    }
+    if (!stack) break;
     const batch = [];
     while (batch.length < SEARCH_CONCURRENCY && stack.length) batch.push(stack.pop());
     await Promise.all(batch.map(async ({ dir, depth }) => {
@@ -250,23 +271,52 @@ async function opLocateInner(body) {
       try { dirents = await fsp.readdir(dir, { withFileTypes: true }); } catch { return; }
       for (const d of dirents) {
         visited++;
-        if (d.isSymbolicLink()) continue;
         const full = path.join(dir, d.name);
-        if (d.isDirectory()) {
-          if (depth < SEARCH_MAX_DEPTH && !d.name.startsWith('.') && !SEARCH_SKIP.has(d.name)) {
-            stack.push({ dir: full, depth: depth + 1 });
-          }
-        }
         const cands = byName.get(d.name);
-        if (!cands) continue;
+        // Resolve symlinks via stat: a dropped symlink (or an item reached
+        // only through one) must be findable just like a real file/folder.
+        // Stat only when the name is wanted or the entry is a symlink whose
+        // target kind decides whether the walk descends into it.
+        const mayDescend = depth < SEARCH_MAX_DEPTH && !SEARCH_SKIP_ANY.has(d.name) &&
+          !(depth === 0 && SEARCH_SKIP_ROOT.has(d.name));
+        let st = null;
+        if (cands || (d.isSymbolicLink() && mayDescend)) {
+          try { st = await fsp.stat(full); } catch { st = null; }
+        }
+        const isDir = st ? st.isDirectory() : d.isDirectory();
+        if (isDir && mayDescend) {
+          let descend = true;
+          if (d.isSymbolicLink()) {
+            // Descending into links can explode: /Volumes/macOS -> / would
+            // re-walk the whole system tree, and cyclic links (a/link -> a)
+            // never repeat a path string. Refuse root-level links, links to
+            // an ancestor of the current dir, and repeat targets.
+            if (depth === 0) descend = false;
+            else {
+              let real = null;
+              try { real = await fsp.realpath(full); } catch { real = null; }
+              const dirAbs = path.resolve(dir);
+              if (!real || real === path.parse(real).root ||
+                  seenLinkTargets.has(real) ||
+                  dirAbs === real || dirAbs.startsWith(real + path.sep)) {
+                descend = false;
+              } else {
+                seenLinkTargets.add(real);
+              }
+            }
+          }
+          if (descend) stack.push({ dir: full, depth: depth + 1 });
+        }
+        if (!cands || !st) continue;
         for (const w of cands) {
-          if (w.isDir !== d.isDirectory()) continue;
+          if (w.isDir !== isDir) continue;
           if (w.strict.some((m) => m.path === full) || w.weak.some((m) => m.path === full)) continue;
-          let st;
-          try { st = await fsp.stat(full); } catch { continue; }
           if (!w.isDir && w.size != null && st.size !== w.size) continue;
           const m = { path: full, isDir: w.isDir, size: st.size, mtime: Math.round(st.mtimeMs) };
-          if (!w.isDir && w.mtime != null && Math.abs(st.mtimeMs - w.mtime) > SEARCH_MTIME_TOLERANCE) w.weak.push(m);
+          // Folders have no size fingerprint, so when the client supplies
+          // the dropped folder's mtime (FileSystemEntry.getMetadata) it
+          // separates the real folder from same-name ones elsewhere.
+          if (w.mtime != null && Math.abs(st.mtimeMs - w.mtime) > SEARCH_MTIME_TOLERANCE) w.weak.push(m);
           else w.strict.push(m);
         }
       }
@@ -291,7 +341,15 @@ async function roots() {
   if (process.platform === 'darwin') {
     if (await pathExists('/Volumes')) list.push({ name: 'ボリューム', path: '/Volumes' });
   } else if (process.platform === 'win32') {
-    list.push({ name: 'C:', path: 'C:\\' });
+    // List every drive that exists (C:, D:, ...) like /Volumes on macOS.
+    // Drives without media (empty card readers, etc.) fail the existence
+    // check and are skipped.
+    const letters = 'CDEFGHIJKLMNOPQRSTUVWXYZ';
+    const found = await Promise.all([...letters].map(async (ch) => {
+      const p = ch + ':\\';
+      return (await pathExists(p)) ? { name: ch + ':', path: p } : null;
+    }));
+    for (const d of found) if (d) list.push(d);
   } else {
     list.push({ name: '/', path: '/' });
   }

@@ -281,7 +281,6 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .row .handle { color: var(--border-strong); font-size: 11px; letter-spacing: -2px; cursor: grab; flex: 0 0 auto; }
 .row .ico { flex: 0 0 auto; width: 14px; height: 14px; color: var(--text-dim); }
 .row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-.row mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1px; }
 .row .row-del {
   flex: 0 0 auto; width: 20px; height: 20px;
   border: 0; border-radius: 4px; background: transparent;
