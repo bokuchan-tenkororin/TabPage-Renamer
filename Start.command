@@ -1,6 +1,6 @@
 #!/bin/bash
 # =========================================================
-#  TabPage Renamer v1.0.0 — Start.command (macOS)
+#  TabPage Renamer v1.2.0 — Start.command (macOS)
 #  1) 動作中のサーバを確認（このフォルダのサーバだけを有効とします）
 #  2) LaunchAgent を登録し、サーバを最短で起動（0.1 秒刻みで待ちます）
 #  3) 起動を確認したらブラウザでアプリを開く
@@ -10,6 +10,7 @@ set -u
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$DIR" || exit 1
+[ -w "$DIR" ] || echo "[WARN] このフォルダに書き込めません。常駐サーバは起動しますが pid/port ファイルが書けず、Stop 時の停止ができない場合があります。"
 
 PORT_FILE="$DIR/server.port"
 PID_FILE="$DIR/server.pid"
@@ -22,7 +23,7 @@ WAIT_AGENT=20    # LaunchAgent 経由の起動待ち: 0.1s × 20 = 2 秒
 WAIT_DIRECT=30   # 直接起動の待ち      : 0.1s × 30 = 3 秒
 
 echo "=========================================="
-echo " TabPage Renamer v1.0.0  Start"
+echo " TabPage Renamer v1.2.0  Start"
 echo "=========================================="
 
 node_bin() {
@@ -57,8 +58,14 @@ wait_ok() {
   return 1
 }
 agent_loaded() { launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; }
-# 登録済みの plist がこのフォルダを指しているか
-agent_current() { [ -f "$PLIST" ] && grep -qF "$DIR/server.js" "$PLIST"; }
+# 登録済みの plist がこのフォルダと現在の node を指しているか
+# （nvm 等で Node を入れ替えると古いパスが残り起動し続けるため要チェック）
+agent_current() {
+  [ -f "$PLIST" ] || return 1
+  grep -qF "$DIR/server.js" "$PLIST" || return 1
+  [ -z "${NODE:-}" ] && return 0
+  grep -qF "<string>$(xml_escape "$NODE")</string>" "$PLIST"
+}
 
 install_agent() {
   mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
@@ -154,8 +161,15 @@ else
 
   # 起動しない場合のフォールバック（launchd が使えない環境など）
   if ! server_ok; then
-    echo "[ .. ] 直接起動します (log: $LOG)"
-    nohup "$NODE" "$DIR/server.js" >> "$LOG" 2>&1 &
+    # アプリフォルダが書けない場所でも起動できるよう、ログ先を切り替える
+    LOG_FILE="$LOG"
+    if ! ( : >> "$LOG" ) 2>/dev/null; then
+      mkdir -p "$HOME/Library/Logs"
+      LOG_FILE="$HOME/Library/Logs/TabPage Renamer.log"
+      echo "[WARN] アプリフォルダに書き込めません。ログは $LOG_FILE に出します（pid/port ファイルも書けないため Stop 時に手動停止が必要です）"
+    fi
+    echo "[ .. ] 直接起動します (log: $LOG_FILE)"
+    nohup "$NODE" "$DIR/server.js" >> "$LOG_FILE" 2>&1 &
     wait_ok "$WAIT_DIRECT" || true
   fi
 

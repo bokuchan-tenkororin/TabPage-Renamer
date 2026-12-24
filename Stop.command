@@ -1,6 +1,6 @@
 #!/bin/bash
 # =========================================================
-#  TabPage Renamer v1.0.0 — Stop.command (macOS)
+#  TabPage Renamer v1.2.0 — Stop.command (macOS)
 #  常駐エージェントを解除し、サーバを完全に停止します
 # =========================================================
 set -u
@@ -14,7 +14,7 @@ LABEL="com.tabpagerenamer.server"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 
 echo "=========================================="
-echo " TabPage Renamer v1.0.0  Stop"
+echo " TabPage Renamer v1.2.0  Stop"
 echo "=========================================="
 
 # Unregister first so launchd does not bring the server back after kill.

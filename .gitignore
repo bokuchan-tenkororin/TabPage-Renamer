@@ -1,0 +1,10 @@
+# Runtime files (written by server.js / Start scripts on every run)
+server.pid
+server.port
+server.log
+.tpr-write-test
+
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini

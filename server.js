@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * TabPage Renamer v1.0.0 - local rename server (zero npm dependencies)
+ * TabPage Renamer v1.2.0 - local rename server (zero npm dependencies)
  * Serves the static app and exposes a small JSON API for filesystem listing
  * and batch renaming of files / folders on disk.
  */
@@ -14,10 +14,14 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 
 const APP_NAME = 'TabPage Renamer';
-const VERSION = '1.0.0';
+const VERSION = '1.2.0';
 const ROOT_DIR = __dirname;
 const HOST = '127.0.0.1';
-const BASE_PORT = parseInt(process.env.TPR_PORT || '8767', 10);
+// Port precedence: CLI arg (node server.js 9000) > TPR_PORT env > default.
+// Used by Start.bat's logon task, which cannot pass env vars to schtasks.
+const argPort = parseInt(process.argv[2] || '', 10);
+const envPort = parseInt(process.env.TPR_PORT || '', 10);
+const BASE_PORT = [argPort, envPort].find((p) => Number.isInteger(p) && p >= 1 && p <= 65535) || 8767;
 const PORT_FILE = path.join(ROOT_DIR, 'server.port');
 const PID_FILE = path.join(ROOT_DIR, 'server.pid');
 const MAX_BODY = 4 * 1024 * 1024;
@@ -736,6 +740,7 @@ function readIntFile(f) {
       process.exit(0);
     }
     console.error(`[TPR] cannot listen on port ${BASE_PORT}: ${e.message}`);
+    console.error('[TPR] port is already in use -- pick another, e.g. "node server.js 9000" or "TPR_PORT=9000 node server.js"');
     process.exit(1);
   }
 

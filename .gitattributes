@@ -1,2 +1,8 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Batch files must use CRLF or cmd.exe can misparse goto labels;
+# shell scripts must stay LF or bash breaks on carriage returns.
+*.bat text eol=crlf
+*.command text eol=lf
+*.sh text eol=lf

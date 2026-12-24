@@ -1,4 +1,4 @@
-/* TabPage Renamer v1.0.0 - application logic */
+/* TabPage Renamer v1.2.0 - application logic */
 (function () {
   'use strict';
 

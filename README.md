@@ -1,7 +1,23 @@
-# TabPage Renamer v1.0.0
+# TabPage Renamer v1.2.0
 
 ファイル名／フォルダ名を一括リネームするローカル Web アプリです。
 Node.js だけで動作し、npm パッケージは不要です。
+
+### English summary
+
+Local bulk file/folder renamer (sequential numbering and find-and-replace).
+Requires Node.js 18+ on macOS or Windows (Linux is not supported: the native
+file picker is unavailable there). Unzip/clone into a writable folder, then
+run `Start.command` (macOS) or `Start.bat` (Windows) and open
+`http://127.0.0.1:8767`. To remove it, run `Stop.command`/`Stop.bat` **before**
+deleting the folder. The port can be changed with `TPR_PORT=9000` / `node server.js 9000`.
+
+## 動作環境
+
+- macOS / Windows のみ対応（Linux では OS のファイル選択ダイアログが使えません）
+- Node.js 18 以降（https://nodejs.org からインストール。npm パッケージは不要です）
+- モダンブラウザ（Chrome / Edge などの最新版推奨）
+- アプリのフォルダは**書き込み可能な通常のフォルダ**に置いてください（`Program Files` 等の書込みできない場所や、クラウド同期フォルダではサーバの動作ファイル `server.pid` / `server.port` が書けません）
 
 ## 起動
 
@@ -9,9 +25,36 @@ Node.js だけで動作し、npm パッケージは不要です。
 - Windows: `Start.bat` をダブルクリック（停止は `Stop.bat`）
 - 手動: `node server.js` を実行し、表示された URL（既定 `http://127.0.0.1:8767`）をブラウザで開く
 
-`Start.command` / `Start.bat` を初回に実行すると、サーバが常駐サービスとして登録されます。ブラウザを閉じても、アプリのファイルを修正しても、Mac / Windows を再起動しても同じ URL で開けます。停止したいときだけ `Stop.command` / `Stop.bat` を実行してください（macOS は LaunchAgent、Windows はログオン時タスクを解除します）。
+`Start.command` / `Start.bat` を初回に実行すると、サーバが常駐サービスとして登録されます。ブラウザを閉じても、Mac / Windows を再起動しても同じ URL で開けます。停止したいときだけ `Stop.command` / `Stop.bat` を実行してください（macOS は LaunchAgent、Windows はログオン時タスクを解除します）。
 
 ブラウザからローカルディスクを操作するため、必ず同梱のサーバ経由で開いてください（`index.html` を直接開くとファイル操作はできません）。
+
+### macOS で `Start.command` が開けないとき
+
+GitHub の ZIP をダウンロードして解凍した場合、macOS の Gatekeeper（悪意あるソフトウェアの確認）でダブルクリックが止められることがあります。その場合は次のいずれかを行ってください。
+
+- `Start.command` を右クリック（Control＋クリック）して「開く」を選ぶ
+- ターミナルで: `xattr -d com.apple.quarantine Start.command Stop.command`、および `chmod +x Start.command Stop.command`
+
+### ポートを変更する
+
+既定ポート 8767 が他のアプリと競合する場合は変更できます（常駐登録時にも引き継がれます）。
+
+- macOS: `TPR_PORT=9000 ./Start.command`、手動は `TPR_PORT=9000 node server.js`
+- Windows: PowerShell で `$env:TPR_PORT=9000; .\Start.bat`、手動は `node server.js 9000`
+- ポートは `server.js` への引数でも指定できます: `node server.js 9000`
+
+同じ PC にこのアプリのコピーは1つだけ常駐できます（ポートと常駐登録が固定のため）。フォルダを移動・改名した場合は、移動先で `Start.command` / `Start.bat` を再実行すれば常駐登録が新しい場所に更新されます。
+
+## 更新する
+
+1. `Stop.command` / `Stop.bat` でサーバを停止する（常駐中のサーバは旧コードのまま動き、新旧が混在するため）
+2. `git pull` するか、新しい ZIP と差し替える
+3. `Start.command` / `Start.bat` を再実行する
+
+## アンインストールする
+
+**フォルダを消す前に**、必ず `Stop.command` / `Stop.bat` を実行してください。先に `Stop` しないと、LaunchAgent（macOS: `~/Library/LaunchAgents/com.tabpagerenamer.server.plist`）やログオンタスク（Windows:「TabPage Renamer」）が残り、消えたサーバを起動しようとし続けます。Stop で常駐を解除してからフォルダを削除してください。
 
 ## 使い方
 
@@ -50,7 +93,7 @@ Node.js だけで動作し、npm パッケージは不要です。
 - サーバは一時名前に変更してから最終名へ変更する 2 段階処理で、バッチ内の入れ替えも安全に処理します。失敗時は可能な範囲でロールバックします。リネーム／検索／ピッカーは同時に 1 件だけ実行されます。
 - フォルダ一覧では、読み取れない項目（権限なし・壊れたシンボリックリンクなど）があっても一覧全体が失敗しません。
 - 設定（モード・対象・範囲・各入力値・言語・テーマ）は `localStorage` に保存されます。項目リストは保存されません。
-- サーバは `127.0.0.1` のみにバインドされ、ループバック以外の Host 名（DNS リバインディング）は拒否します。API はカスタムヘッダ `X-TPR` を要求し、外部オリジンからの `Origin`／`Sec-Fetch-Site` も拒否するため、他のWebサイトからファイル操作APIを呼び出されることはありません。
+- サーバは `127.0.0.1` のみにバインドされ、ループバック以外の Host 名（DNS リバインディング）は拒否します。API はカスタムヘッダ `X-TPR` を要求し、外部オリジンからの `Origin`／`Sec-Fetch-Site` も拒否するため、他のWebサイトからファイル操作APIを呼び出されることはありません。なお、同一PC上の他のローカルアプリからはこの防御は働かないため、常駐したまま不特定のプログラムを実行する環境では注意してください。
 - 静的配信は UI アセット（HTML/CSS/JS/SVG/ICO）のみで、`server.js` や実行時ファイル・ドットファイルは返しません。CSP・`nosniff` 等のセキュリティヘッダを付け、ETag による再検証で無駄な再転送を避けます。
 
 ## ファイル構成
@@ -65,6 +108,8 @@ js/app.js           アプリ本体
 server.js           静的配信 + ファイル一覧 / 一括リネーム API
 icon.svg            アプリアイコン
 Start.command / Stop.command / Start.bat / Stop.bat  起動・停止スクリプト
+.gitignore          実行時ファイル (server.pid / server.port / server.log) を無視
+server.pid / server.port / server.log  実行時に生成される動作ファイル（配布物には含みません）
 ```
 
 【YouTube解説動画】  
