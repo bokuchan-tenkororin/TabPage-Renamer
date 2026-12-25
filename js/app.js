@@ -1,4 +1,4 @@
-/* TabPage Renamer v1.3.0 - application logic */
+/* TabPage Renamer v1.3.1 - application logic */
 (function () {
   'use strict';
 
@@ -1021,15 +1021,39 @@
     banner.hidden = false;
   }
 
-  async function checkForUpdate() {
+  // Automatic checks stay silent (and respect "Later"); manual checks
+  // (manual=true) force a fresh server-side lookup, re-show the banner for
+  // a previously dismissed version, and report the outcome via toast.
+  async function checkForUpdate(manual) {
     let info;
-    try { info = await API.updateCheck(); } catch { return; }   // silent: offline etc.
-    if (!info || !info.hasUpdate || !info.latestVersion) return;
-    let dismissed = null;
-    try { dismissed = localStorage.getItem(UPDATE_DISMISSED_KEY); } catch { /* ignore */ }
-    if (dismissed === info.tag) return;
+    try { info = await API.updateCheck(!!manual); }
+    catch (e) {
+      if (manual) toast(t('toast.err', { msg: e.message }), 'err');
+      return null;
+    }
+    if (!info) return null;
+    if (info.disabled) {
+      if (manual) toast(t('update.disabled'), 'warn');
+      return info;
+    }
+    if (info.error) {
+      if (manual) toast(t('toast.err', { msg: info.error }), 'err');
+      return info;
+    }
+    if (!info.hasUpdate || !info.latestVersion) {
+      if (manual) toast(t('update.latest', { version: info.currentVersion }), 'ok');
+      return info;
+    }
+    if (manual) {
+      try { localStorage.removeItem(UPDATE_DISMISSED_KEY); } catch { /* ignore */ }
+    } else {
+      let dismissed = null;
+      try { dismissed = localStorage.getItem(UPDATE_DISMISSED_KEY); } catch { /* ignore */ }
+      if (dismissed === info.tag) return info;
+    }
     pendingUpdate = { version: info.latestVersion, tag: info.tag };
     refreshUpdateBanner();
+    return info;
   }
 
   async function pollRestarted(toVersion) {
@@ -1044,6 +1068,14 @@
   }
 
   function bindUpdate() {
+    const manualBtn = $('#mb-update-check');
+    if (manualBtn) {
+      manualBtn.addEventListener('click', async () => {
+        manualBtn.disabled = true;
+        try { await checkForUpdate(true); }
+        finally { manualBtn.disabled = false; }
+      });
+    }
     const btn = $('#update-btn');
     const later = $('#update-later');
     if (!btn || !later) return;

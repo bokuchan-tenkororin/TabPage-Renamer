@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * TabPage Renamer v1.3.0 - local rename server (zero npm dependencies)
+ * TabPage Renamer v1.3.1 - local rename server (zero npm dependencies)
  * Serves the static app and exposes a small JSON API for filesystem listing
  * and batch renaming of files / folders on disk.
  */
@@ -15,7 +15,7 @@ const { spawn } = require('child_process');
 const { createUpdater } = require('./update.js');
 
 const APP_NAME = 'TabPage Renamer';
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const ROOT_DIR = __dirname;
 const HOST = '127.0.0.1';
 // Port precedence: CLI arg (node server.js 9000) > TPR_PORT env > default.
@@ -650,7 +650,7 @@ async function handleAPI(req, res, u) {
           app: APP_NAME, version: VERSION, platform: process.platform,
           home: os.homedir(), roots: await roots(), cwd: ROOT_DIR, pid: process.pid,
         });
-      case 'update-check': return json(res, 200, await updater.check());
+      case 'update-check': return json(res, 200, await updater.check({ force: q.get('force') === '1' }));
       case 'list': return json(res, 200, await apiList(q));
       case 'stat': return json(res, 200, await apiStat(q));
       default: return fail(res, 404, 'Unknown API');

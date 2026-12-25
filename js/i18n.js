@@ -11,6 +11,7 @@
       'menu.undo': '元に戻す',
       'menu.redo': 'やり直し',
       'menu.refresh': 'フォルダーツリーを更新',
+      'menu.updateCheck': 'アップデートのチェック',
       'resizer.side': 'ドラッグしてサイドバーの幅を変更',
       'side.tree': 'フォルダーツリー',
       'side.tree.hint': 'フォルダをクリックすると基準フォルダに設定します',
@@ -90,6 +91,8 @@
       'update.applying': '更新中…',
       'update.done': 'v{version} に更新しました',
       'update.failed': '更新後の再起動を確認できませんでした。Start.command / Start.bat で再起動してください',
+      'update.latest': '最新版です（v{version}）',
+      'update.disabled': 'アップデートチェックは無効になっています',
     },
     en: {
       'tb.lang': 'Language',
@@ -99,6 +102,7 @@
       'menu.undo': 'Undo rename',
       'menu.redo': 'Redo rename',
       'menu.refresh': 'Refresh folder tree',
+      'menu.updateCheck': 'Check for updates',
       'resizer.side': 'Drag to resize the sidebar',
       'side.tree': 'Folder tree',
       'side.tree.hint': 'Click a folder to use it as the base folder',
@@ -178,6 +182,8 @@
       'update.applying': 'Updating…',
       'update.done': 'Updated to v{version}',
       'update.failed': 'Could not confirm the restart after updating. Restart with Start.command / Start.bat',
+      'update.latest': "You're on the latest version (v{version})",
+      'update.disabled': 'Update checks are disabled',
     },
   };
 

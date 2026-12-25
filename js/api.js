@@ -21,7 +21,7 @@
   }
   const api = {
     info: () => request('/api/info'),
-    updateCheck: () => request('/api/update-check'),
+    updateCheck: (force) => request('/api/update-check' + (force ? '?force=1' : '')),
     updateApply: () => request('/api/update-apply', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
