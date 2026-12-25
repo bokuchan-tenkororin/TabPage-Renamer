@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>TabPage Renamer v1.2.0</title>
+<title>TabPage Renamer v1.3.0</title>
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
 <link rel="preload" href="/css/style.css" as="style">
 <link rel="preload" href="/js/i18n.js" as="script">
@@ -19,7 +19,7 @@
 <header class="titlebar" id="titlebar">
   <div class="title-left">
     <img class="app-icon" src="/icon.svg" alt="" width="22" height="22">
-    <span class="app-title">TabPage Renamer v1.2.0</span>
+    <span class="app-title">TabPage Renamer v1.3.0</span>
   </div>
   <div class="title-right">
     <div class="seg lang-seg" id="lang-seg" role="group" data-i18n-title="tb.lang">
@@ -35,6 +35,13 @@
   <span class="mb-sep"></span>
   <button type="button" class="mb-btn" id="mb-refresh" data-i18n-title="menu.refresh"><span class="mb-ico">⟳</span></button>
 </nav>
+
+<!-- ============ Update banner ============ -->
+<div class="update-banner" id="update-banner" hidden>
+  <span class="update-banner-text" id="update-banner-text"></span>
+  <button type="button" class="btn primary small" id="update-btn" data-i18n="update.applyNow"></button>
+  <button type="button" class="btn small" id="update-later" data-i18n="update.later"></button>
+</div>
 
 <!-- ============ Workspace ============ -->
 <div class="workspace" id="workspace">
@@ -79,28 +86,22 @@
       </div>
 
       <div class="setting-card flexible" id="card-detail1">
-        <div class="card-head"><span class="card-title" id="detail-title" data-i18n="seq.title1"></span></div>
+        <div class="card-head"><span class="card-title" id="detail-title" data-i18n="seq.title"></span></div>
         <div class="detail-panel" id="panel-seq1">
           <div class="field-col">
             <label class="field"><span data-i18n="seq.prefix"></span><input type="text" id="seq-prefix" autocomplete="off" spellcheck="false"></label>
             <label class="field"><span data-i18n="seq.suffix"></span><input type="text" id="seq-suffix" autocomplete="off" spellcheck="false"></label>
+            <div class="field-row">
+              <label class="field"><span data-i18n="seq.start"></span><input type="number" id="seq-start" value="1" min="0" step="1"></label>
+              <label class="field"><span data-i18n="seq.digits"></span><input type="number" id="seq-digits" value="3" min="1" max="10" step="1"></label>
+              <label class="field"><span data-i18n="seq.step"></span><input type="number" id="seq-step" value="1" step="1"></label>
+            </div>
           </div>
         </div>
         <div class="detail-panel" id="panel-replace" hidden>
           <div class="field-col">
             <label class="field"><span data-i18n="rep.before"></span><input type="text" id="rep-before" autocomplete="off" spellcheck="false"></label>
             <label class="field"><span data-i18n="rep.after"></span><input type="text" id="rep-after" autocomplete="off" spellcheck="false"></label>
-          </div>
-        </div>
-      </div>
-
-      <div class="setting-card fixed" id="card-detail2">
-        <div class="card-head"><span class="card-title" data-i18n="seq.title2"></span></div>
-        <div class="detail-panel" id="panel-seq2">
-          <div class="field-col">
-            <label class="field"><span data-i18n="seq.start"></span><input type="number" id="seq-start" value="1" min="0" step="1"></label>
-            <label class="field"><span data-i18n="seq.digits"></span><input type="number" id="seq-digits" value="3" min="1" max="10" step="1"></label>
-            <label class="field"><span data-i18n="seq.step"></span><input type="number" id="seq-step" value="1" step="1"></label>
           </div>
         </div>
       </div>

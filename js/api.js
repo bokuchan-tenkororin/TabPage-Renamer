@@ -21,6 +21,12 @@
   }
   const api = {
     info: () => request('/api/info'),
+    updateCheck: () => request('/api/update-check'),
+    updateApply: () => request('/api/update-apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    }),
     list: (p) => request('/api/list?path=' + encodeURIComponent(p)),
     stat: (p) => request('/api/stat?path=' + encodeURIComponent(p)),
     pick: (type) => request('/api/pick', {

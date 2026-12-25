@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 REM =========================================================
-REM  TabPage Renamer v1.2.0 - Start (Windows)
+REM  TabPage Renamer v1.3.0 - Start (Windows)
 REM  1 回実行するとログオン時に自動起動するタスクを登録し、
 REM  Stop.bat を実行するまでサーバを維持します
 REM  フォルダを移動・改名した場合も、再実行すればタスクが
@@ -11,7 +11,7 @@ cd /d "%~dp0"
 setlocal EnableExtensions
 
 echo ==========================================
-echo  TabPage Renamer v1.2.0  Start
+echo  TabPage Renamer v1.3.0  Start
 echo ==========================================
 
 set "TASK=TabPage Renamer"

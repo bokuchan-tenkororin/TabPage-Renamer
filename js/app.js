@@ -1,4 +1,4 @@
-/* TabPage Renamer v1.2.0 - application logic */
+/* TabPage Renamer v1.3.0 - application logic */
 (function () {
   'use strict';
 
@@ -919,10 +919,9 @@
   function syncDetail() {
     const seq = S.mode === 'seq';
     $('#panel-seq1').hidden = !seq;
-    $('#card-detail2').hidden = !seq;
     $('#panel-replace').hidden = seq;
     const title = $('#detail-title');
-    title.dataset.i18n = seq ? 'seq.title1' : 'rep.title';
+    title.dataset.i18n = seq ? 'seq.title' : 'rep.title';
     title.textContent = t(title.dataset.i18n);
   }
   function syncInputs() {
@@ -1004,23 +1003,95 @@
       setLang(b.dataset.lang);
       $$('#lang-seg button').forEach((x) => x.classList.toggle('on', x.dataset.lang === I18N.lang));
       applyI18n();
-      syncDetail(); syncRadios(); render();
+      syncDetail(); syncRadios(); render(); refreshUpdateBanner();
       if (P) { applyI18n(pickerRoot); $('#pk-ok', pickerRoot) && ($('#pk-ok', pickerRoot).textContent = t('picker.select')); }
     }));
     $$('#lang-seg button').forEach((x) => x.classList.toggle('on', x.dataset.lang === I18N.lang));
+  }
+
+  /* ---------------- online update ---------------- */
+  const UPDATE_DISMISSED_KEY = 'tpr.updateDismissed';
+  let pendingUpdate = null;   // { version, tag } while the banner is shown
+
+  function refreshUpdateBanner() {
+    const banner = $('#update-banner');
+    if (!banner || !pendingUpdate) return;
+    $('#update-btn').textContent = t('update.applyNow');
+    $('#update-banner-text').textContent = t('update.available', { version: pendingUpdate.version });
+    banner.hidden = false;
+  }
+
+  async function checkForUpdate() {
+    let info;
+    try { info = await API.updateCheck(); } catch { return; }   // silent: offline etc.
+    if (!info || !info.hasUpdate || !info.latestVersion) return;
+    let dismissed = null;
+    try { dismissed = localStorage.getItem(UPDATE_DISMISSED_KEY); } catch { /* ignore */ }
+    if (dismissed === info.tag) return;
+    pendingUpdate = { version: info.latestVersion, tag: info.tag };
+    refreshUpdateBanner();
+  }
+
+  async function pollRestarted(toVersion) {
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      try {
+        const info = await API.info();
+        if (info && info.version === toVersion) return true;
+      } catch { /* server restarting / unreachable */ }
+    }
+    return false;
+  }
+
+  function bindUpdate() {
+    const btn = $('#update-btn');
+    const later = $('#update-later');
+    if (!btn || !later) return;
+    later.addEventListener('click', () => {
+      if (pendingUpdate) {
+        try { localStorage.setItem(UPDATE_DISMISSED_KEY, pendingUpdate.tag); } catch { /* ignore */ }
+      }
+      pendingUpdate = null;
+      $('#update-banner').hidden = true;
+    });
+    btn.addEventListener('click', async () => {
+      if (!pendingUpdate) return;
+      const target = pendingUpdate.version;
+      if (!window.confirm(t('update.confirm', { version: target }))) return;
+      btn.disabled = true;
+      later.disabled = true;
+      btn.textContent = t('update.applying');
+      try {
+        await API.updateApply();
+      } catch (e) {
+        toast(t('toast.err', { msg: e.message }), 'err');
+        btn.disabled = false;
+        later.disabled = false;
+        refreshUpdateBanner();
+        return;
+      }
+      if (await pollRestarted(target)) {
+        try { localStorage.removeItem(UPDATE_DISMISSED_KEY); } catch { /* ignore */ }
+        toast(t('update.done', { version: target }), 'ok');
+        setTimeout(() => window.location.reload(), 600);
+      } else {
+        toast(t('update.failed'), 'warn');
+      }
+    });
   }
 
   /* ---------------- init ---------------- */
   (async function init() {
     loadSettings();
     bindChrome();
-    syncRadios(); syncDetail(); syncInputs(); bindSettings(); bindDivider();
+    syncRadios(); syncDetail(); syncInputs(); bindSettings(); bindDivider(); bindUpdate();
     bindZoom(); bindSideResizer(); bindMenu(); bindTree();
     render();
     try {
       S.info = await API.info();
       if (!S.baseDir) S.baseDir = S.info.home || '/';
       renderTree();
+      checkForUpdate();
     } catch (e) {
       toast(t('toast.err', { msg: e.message }), 'err');
     }

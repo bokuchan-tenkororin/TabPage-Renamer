@@ -1,4 +1,4 @@
-/* TabPage Renamer v1.2.0 - UI styles */
+/* TabPage Renamer v1.3.0 - UI styles */
 :root {
   --bg: #f4f6fb;
   --surface: #ffffff;
@@ -106,6 +106,19 @@ button { cursor: pointer; }
 .mb-ico { font-size: 15px; line-height: 1; }
 .mb-sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
 
+/* ---------- update banner ---------- */
+.update-banner {
+  flex: 0 0 auto;
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 12px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.update-banner[hidden] { display: none; }
+.update-banner-text { flex: 1; min-width: 0; font-weight: 600; }
+.btn.small { height: 25px; padding: 0 10px; font-size: 11px; }
+
 /* ---------- workspace / sidebar ---------- */
 .workspace { flex: 1; min-height: 0; display: flex; }
 .sidebar {
@@ -187,10 +200,12 @@ button { cursor: pointer; }
 .radio-item span { font-size: 12px; }
 .detail-panel { display: flex; flex-direction: column; gap: 10px; }
 .field-col { display: flex; flex-direction: column; gap: 8px; }
-.field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
-.field > span { color: var(--text-dim); font-size: 11px; font-weight: 600; }
+.field-row { display: flex; gap: 12px; }
+.field-row .field { flex: 1; }
+.field { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.field > span { color: var(--text-dim); font-size: 11px; font-weight: 600; flex: 0 0 auto; white-space: nowrap; }
 .field input {
-  width: 100%; min-width: 0; height: 30px;
+  flex: 1; width: auto; min-width: 0; height: 30px;
   padding: 0 8px;
   border: 1px solid var(--border); border-radius: 6px;
   background: var(--surface-2); outline: none;

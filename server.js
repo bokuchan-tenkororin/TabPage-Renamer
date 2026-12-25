@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * TabPage Renamer v1.2.0 - local rename server (zero npm dependencies)
+ * TabPage Renamer v1.3.0 - local rename server (zero npm dependencies)
  * Serves the static app and exposes a small JSON API for filesystem listing
  * and batch renaming of files / folders on disk.
  */
@@ -12,9 +12,10 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
+const { createUpdater } = require('./update.js');
 
 const APP_NAME = 'TabPage Renamer';
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const ROOT_DIR = __dirname;
 const HOST = '127.0.0.1';
 // Port precedence: CLI arg (node server.js 9000) > TPR_PORT env > default.
@@ -24,6 +25,8 @@ const envPort = parseInt(process.env.TPR_PORT || '', 10);
 const BASE_PORT = [argPort, envPort].find((p) => Number.isInteger(p) && p >= 1 && p <= 65535) || 8767;
 const PORT_FILE = path.join(ROOT_DIR, 'server.port');
 const PID_FILE = path.join(ROOT_DIR, 'server.pid');
+let currentPort = BASE_PORT;
+const updater = createUpdater({ rootDir: ROOT_DIR, version: VERSION, getPort: () => currentPort });
 const MAX_BODY = 4 * 1024 * 1024;
 const MAX_ENTRIES = 20000;
 const ROOT_REAL = (() => { try { return fs.realpathSync(ROOT_DIR); } catch { return ROOT_DIR; } })();
@@ -647,6 +650,7 @@ async function handleAPI(req, res, u) {
           app: APP_NAME, version: VERSION, platform: process.platform,
           home: os.homedir(), roots: await roots(), cwd: ROOT_DIR, pid: process.pid,
         });
+      case 'update-check': return json(res, 200, await updater.check());
       case 'list': return json(res, 200, await apiList(q));
       case 'stat': return json(res, 200, await apiStat(q));
       default: return fail(res, 404, 'Unknown API');
@@ -654,6 +658,19 @@ async function handleAPI(req, res, u) {
   }
   if (req.method === 'POST') {
     switch (route) {
+      case 'update-apply': {
+        let result;
+        try {
+          result = await updater.apply();
+        } catch (e) {
+          return fail(res, e.status || 500, e.publicMessage || 'Update failed');
+        }
+        json(res, 200, result);
+        // The detached helper waits for this process to exit, then restarts
+        // the app on the new code (see update-helper.js).
+        if (result.restarting) setTimeout(() => process.exit(0), 500);
+        return;
+      }
       case 'rename': return json(res, 200, await opRename(await readJSON(req)));
       case 'pick': return json(res, 200, await opPick(await readJSON(req)));
       case 'locate': return json(res, 200, await opLocate(await readJSON(req)));
@@ -734,6 +751,7 @@ function readIntFile(f) {
   try {
     await listenOnce(BASE_PORT);
     bound = BASE_PORT;
+    currentPort = bound;
   } catch (e) {
     if (e.code === 'EADDRINUSE' && await isHealthy(BASE_PORT)) {
       console.log(`[TPR] already running at http://${HOST}:${BASE_PORT}`);
@@ -759,4 +777,11 @@ function readIntFile(f) {
   process.on('exit', cleanup);
 
   console.log(`[TPR] ${APP_NAME} v${VERSION} listening on http://${HOST}:${bound}`);
+
+  // Warm the update-check cache in the background so the first UI check is
+  // instant; failures are silent and never block startup.
+  if (!updater.disabled) {
+    const warm = setTimeout(() => { updater.check().catch(() => {}); }, 3000);
+    warm.unref();
+  }
 })();

@@ -1,13 +1,13 @@
 @echo off
 chcp 65001 >nul
 REM =========================================================
-REM  TabPage Renamer v1.2.0 - Stop (Windows)
+REM  TabPage Renamer v1.3.0 - Stop (Windows)
 REM  自動起動タスクを削除し、サーバを完全に停止します
 REM =========================================================
 cd /d "%~dp0"
 
 echo ==========================================
-echo  TabPage Renamer v1.2.0  Stop
+echo  TabPage Renamer v1.3.0  Stop
 echo ==========================================
 
 set "TASK=TabPage Renamer"

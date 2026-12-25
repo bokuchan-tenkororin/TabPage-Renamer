@@ -1,0 +1,51 @@
+name: Release
+
+# Push a version tag (e.g. v1.4.0) and this creates the GitHub Release with
+# the ZIP asset + SHA256SUMS that the in-app auto-updater (update.js) uses.
+# Release notes are taken from .github/release-notes.md when present at the
+# tagged commit; otherwise an empty body is used (edit it on GitHub after).
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build release ZIP
+        shell: bash
+        run: |
+          set -eu
+          VERSION="${GITHUB_REF_NAME#v}"
+          STAGE="TabPage-Renamer-${GITHUB_REF_NAME}"
+          mkdir -p "$STAGE"
+          for p in index.html icon.svg server.js update.js update-helper.js \
+                   css js Start.command Start.bat Stop.command Stop.bat \
+                   README.md LICENSE LICENSE.ja; do
+            cp -R "$p" "$STAGE/"
+          done
+          chmod +x "$STAGE/Start.command" "$STAGE/Stop.command" || true
+          ZIP="TabPage-Renamer-${VERSION}.zip"
+          rm -f "$ZIP"
+          zip -qr "$ZIP" "$STAGE"
+          sha256sum "$ZIP" > SHA256SUMS.txt
+          echo "ZIP=$ZIP" >> "$GITHUB_ENV"
+          # Optional per-release notes: edit .github/release-notes.md and
+          # commit it before tagging; empty body is fine too.
+          test -f .github/release-notes.md || printf '' > .github/release-notes.md
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ env.ZIP }}
+            SHA256SUMS.txt
+          body_path: .github/release-notes.md
+          draft: false
+          prerelease: false

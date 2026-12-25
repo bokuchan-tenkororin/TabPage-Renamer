@@ -4,6 +4,13 @@ server.port
 server.log
 .tpr-write-test
 
+# Online-update runtime state (server.js / update.js / update-helper.js)
+.update-check.json
+.update-state.json
+.update-backup/
+.update-staging-*/
+.update.log
+
 # OS metadata
 .DS_Store
 Thumbs.db

@@ -1,6 +1,6 @@
 #!/bin/bash
 # =========================================================
-#  TabPage Renamer v1.2.0 — Start.command (macOS)
+#  TabPage Renamer v1.3.0 — Start.command (macOS)
 #  1) 動作中のサーバを確認（このフォルダのサーバだけを有効とします）
 #  2) LaunchAgent を登録し、サーバを最短で起動（0.1 秒刻みで待ちます）
 #  3) 起動を確認したらブラウザでアプリを開く
@@ -23,7 +23,7 @@ WAIT_AGENT=20    # LaunchAgent 経由の起動待ち: 0.1s × 20 = 2 秒
 WAIT_DIRECT=30   # 直接起動の待ち      : 0.1s × 30 = 3 秒
 
 echo "=========================================="
-echo " TabPage Renamer v1.2.0  Start"
+echo " TabPage Renamer v1.3.0  Start"
 echo "=========================================="
 
 node_bin() {
