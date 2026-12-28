@@ -1,4 +1,4 @@
-/* TabPage Renamer v1.3.1 - application logic */
+/* TabPage Renamer v1.4.0 - application logic */
 (function () {
   'use strict';
 
@@ -30,6 +30,7 @@
     treeExpanded: new Set(),
     treeCache: new Map(),
     treeSelection: new Set(),
+    autoRefresh: { enabled: false, intervalSec: 30 },
     info: { home: '/', roots: [] },
   };
   const SETTINGS_KEY = 'tpr.settings.v1';
@@ -54,6 +55,12 @@
     if (Number.isFinite(raw.sidebarWidth)) S.sidebarWidth = Math.min(520, Math.max(140, raw.sidebarWidth));
     if (typeof raw.sidebarOpen === 'boolean') S.sidebarOpen = raw.sidebarOpen;
     if (raw.theme === 'dark' || raw.theme === 'light') S.theme = raw.theme;
+    if (raw.autoRefresh && typeof raw.autoRefresh === 'object') {
+      if (typeof raw.autoRefresh.enabled === 'boolean') S.autoRefresh.enabled = raw.autoRefresh.enabled;
+      if (Number.isFinite(raw.autoRefresh.intervalSec) && raw.autoRefresh.intervalSec >= 1) {
+        S.autoRefresh.intervalSec = Math.floor(raw.autoRefresh.intervalSec);
+      }
+    }
   }
   function saveSettingsNow() {
     try {
@@ -61,6 +68,7 @@
         mode: S.mode, target: S.target, part: S.part,
         seq: S.seq, rep: S.rep, baseDir: S.baseDir, split: S.split,
         zoom: S.zoom, sidebarOpen: S.sidebarOpen, sidebarWidth: S.sidebarWidth, theme: S.theme,
+        autoRefresh: { enabled: S.autoRefresh.enabled, intervalSec: S.autoRefresh.intervalSec },
       }));
     } catch { /* ignore */ }
   }
@@ -697,36 +705,205 @@
     // Selection styling is applied once by the caller (toggleNode) after the
     // whole subtree is filled, not once per recursion level.
   }
-  async function toggleNode(path, btn) {
-    const node = btn.closest('.tree-node');
+  // Open a folder (idempotent): used both by the ▶ toggle and by
+  // double-clicking a folder row. Opening is not a toggle-off.
+  async function expandNode(path, node) {
     const container = childContainerOf(node);
-    if (!container) return;
+    if (!container) return false;
+    const btn = node.querySelector('.tree-toggle');
     const depth = Number(node.dataset.depth || 0) + 1;
-    if (S.treeExpanded.has(path)) {
-      S.treeExpanded.delete(path); container.hidden = true; btn.classList.remove('open'); return;
-    }
+    if (S.treeExpanded.has(path)) return true;
     collapseSiblings(node);               // only one folder open per level
-    S.treeExpanded.add(path); container.hidden = false; btn.classList.add('open');
-    if (S.treeCache.has(path)) { fillChildren(container, S.treeCache.get(path), depth); applyTreeSelection(); return; }
+    S.treeExpanded.add(path); container.hidden = false;
+    if (btn) btn.classList.add('open');
+    if (S.treeCache.has(path)) { fillChildren(container, S.treeCache.get(path), depth); applyTreeSelection(); return true; }
     container.innerHTML = '<div class="tree-node loading" style="padding-left:' + (4 + depth * 12) + 'px">' + esc(t('toast.load')) + '</div>';
     try {
       const data = await API.list(path);
       S.treeCache.set(path, data.entries);
-      if (!S.treeExpanded.has(path)) return;   // collapsed while loading
+      if (!S.treeExpanded.has(path)) return false;   // collapsed while loading
       fillChildren(container, data.entries, depth);
       applyTreeSelection();
-      btn.classList.toggle('empty', data.entries.length === 0);
+      if (btn) btn.classList.toggle('empty', data.entries.length === 0);
+      return data.entries.length > 0;
     } catch (e) {
       S.treeExpanded.delete(path);
       container.hidden = true;
       container.innerHTML = '';
-      btn.classList.remove('open');
+      if (btn) btn.classList.remove('open');
       toast(t('toast.err', { msg: e.message }), 'err');
+      return false;
     }
   }
-  function refreshTree() {
-    S.treeCache.clear(); S.treeExpanded.clear(); renderTree();
-    toast(t('toast.updated'), 'ok');
+  async function toggleNode(path, btn) {
+    const node = btn.closest('.tree-node');
+    if (!node) return;
+    const container = childContainerOf(node);
+    if (!container) return;
+    if (S.treeExpanded.has(path)) {
+      S.treeExpanded.delete(path); container.hidden = true; btn.classList.remove('open'); return;
+    }
+    await expandNode(path, node);
+  }
+  let treeRefreshing = false;
+  // Re-list every expanded folder from disk while keeping the user's
+  // place: tree selection, range anchor, base folder, expanded folders,
+  // and scroll position all survive a refresh (the selection set is
+  // kept as-is, so items under a collapsed folder stay selected too).
+  // The rename-box items and their selection are not touched at all.
+  //
+  // No flicker: fresh listings are fetched into a side cache while the
+  // current tree stays on screen untouched. Only once every fetch has
+  // settled is the tree rebuilt — synchronously, in a single task — so
+  // the browser never paints an intermediate (collapsed / loading)
+  // state in between. A folder whose fetch failed keeps its previous
+  // listing instead of vanishing from the tree.
+  async function refreshTree(opts) {
+    if (treeRefreshing) return;
+    const silent = !!(opts && opts.silent);
+    if (treeDrag) return;                  // never swap the DOM mid-drag
+    const byDepth = (a, b) => {
+      const da = String(a).split(/[\\/]/).filter(Boolean).length;
+      const db = String(b).split(/[\\/]/).filter(Boolean).length;
+      return da - db;
+    };
+    const expandedAtStart = Array.from(S.treeExpanded).sort(byDepth);
+    treeRefreshing = true;
+    try {
+      const fresh = new Map();
+      for (const path of expandedAtStart) {
+        try {
+          const data = await API.list(path);
+          fresh.set(path, data.entries);
+        } catch {
+          continue;                        // keep the previous listing below
+        }
+      }
+      // --- atomic swap: no await from here to the repaint, so no
+      // intermediate frame can be painted. ---
+      const treeEl = $('#tree');
+      const scrollTop = treeEl ? treeEl.scrollTop : 0;
+      const scrollLeft = treeEl ? treeEl.scrollLeft : 0;
+      const expandedNow = Array.from(S.treeExpanded).sort(byDepth);
+      const merged = new Map(S.treeCache); // previous listings as fallback
+      for (const [path, entries] of fresh) merged.set(path, entries);
+      S.treeCache = merged;
+      S.treeExpanded = new Set(expandedNow.filter((p) => merged.has(p) && merged.get(p).length > 0));
+      renderTree();
+      for (const path of expandedNow) {
+        if (!S.treeExpanded.has(path)) continue;
+        const node = $$('#tree .tree-node').find((n) => n.dataset.path === path && n.dataset.isdir === '1');
+        if (!node) continue;
+        const container = childContainerOf(node);
+        if (!container) continue;
+        const btn = node.querySelector('.tree-toggle');
+        const depth = Number(node.dataset.depth || 0) + 1;
+        container.hidden = false;
+        if (btn) btn.classList.add('open');
+        fillChildren(container, merged.get(path), depth);
+      }
+      applyTreeSelection();
+      if (treeEl) { treeEl.scrollTop = scrollTop; treeEl.scrollLeft = scrollLeft; }
+      if (!silent) toast(t('toast.updated'), 'ok');
+    } finally {
+      treeRefreshing = false;
+    }
+  }
+  /* ---------------- auto refresh of the folder tree ---------------- */
+  const AUTO_REFRESH_PRESETS = [1, 2, 5, 10, 15, 30, 60, 180, 300];
+  let autoRefreshTimer = null;
+  function autoRefreshIntervalSec() {
+    const v = Math.floor(Number(S.autoRefresh.intervalSec));
+    return Number.isFinite(v) && v >= 1 ? v : 30;
+  }
+  function updateAutoRefreshBtn() {
+    const btn = $('#mb-auto-refresh');
+    if (!btn) return;
+    btn.classList.toggle('on', !!S.autoRefresh.enabled);
+    const dot = $('#mb-auto-refresh-dot');
+    if (dot) dot.hidden = !S.autoRefresh.enabled;
+  }
+  function restartAutoRefreshTimer() {
+    if (autoRefreshTimer) { clearTimeout(autoRefreshTimer); autoRefreshTimer = null; }
+    updateAutoRefreshBtn();
+    if (!S.autoRefresh.enabled) return;
+    // Recurse with setTimeout (scheduled after each refresh finishes)
+    // so a slow listing can never overlap the next tick.
+    autoRefreshTimer = setTimeout(async () => {
+      autoRefreshTimer = null;
+      await refreshTree({ silent: true });
+      restartAutoRefreshTimer();
+    }, autoRefreshIntervalSec() * 1000);
+  }
+  function populateAutoRefreshDialog() {
+    const sel = $('#ar-interval');
+    if (!sel) return;
+    const current = sel.value;
+    sel.innerHTML = AUTO_REFRESH_PRESETS.map((n) =>
+      '<option value="' + n + '">' + esc(t('autoRefresh.sec', { n })) + '</option>').join('') +
+      '<option value="custom">' + esc(t('autoRefresh.custom')) + '</option>';
+    if (current) sel.value = current;
+  }
+  function syncAutoRefreshCustomRow() {
+    const row = $('#ar-custom-row');
+    const sel = $('#ar-interval');
+    if (row && sel) row.hidden = sel.value !== 'custom';
+  }
+  function openAutoRefreshDialog() {
+    const overlay = $('#autorefresh-overlay');
+    if (!overlay) return;
+    populateAutoRefreshDialog();
+    $('#ar-enabled').value = S.autoRefresh.enabled ? 'on' : 'off';
+    const sec = autoRefreshIntervalSec();
+    if (AUTO_REFRESH_PRESETS.includes(sec)) {
+      $('#ar-interval').value = String(sec);
+    } else {
+      $('#ar-interval').value = 'custom';
+      $('#ar-custom').value = String(sec);
+    }
+    syncAutoRefreshCustomRow();
+    overlay.hidden = false;
+    $('#ar-enabled').focus();
+  }
+  function closeAutoRefreshDialog() {
+    const overlay = $('#autorefresh-overlay');
+    if (overlay) overlay.hidden = true;
+  }
+  function applyAutoRefreshDialog() {
+    const intervalSel = $('#ar-interval');
+    let sec;
+    if (intervalSel.value === 'custom') {
+      const v = Number($('#ar-custom').value);
+      if (!Number.isFinite(v) || Math.round(v) !== v || v < 1) {
+        toast(t('autoRefresh.invalidCustom'), 'err');
+        return;
+      }
+      sec = v;
+    } else {
+      sec = Number(intervalSel.value);
+    }
+    S.autoRefresh.enabled = $('#ar-enabled').value === 'on';
+    S.autoRefresh.intervalSec = sec;
+    saveSettings();
+    closeAutoRefreshDialog();
+    restartAutoRefreshTimer();
+    toast(t('autoRefresh.saved'), 'ok');
+  }
+  function bindAutoRefresh() {
+    populateAutoRefreshDialog();
+    updateAutoRefreshBtn();
+    const btn = $('#mb-auto-refresh');
+    if (btn) btn.addEventListener('click', openAutoRefreshDialog);
+    const overlay = $('#autorefresh-overlay');
+    if (!overlay) return;
+    $('#ar-interval').addEventListener('change', syncAutoRefreshCustomRow);
+    $('#ar-ok').addEventListener('click', applyAutoRefreshDialog);
+    $('#ar-cancel').addEventListener('click', closeAutoRefreshDialog);
+    $('#ar-close').addEventListener('click', closeAutoRefreshDialog);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeAutoRefreshDialog(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !overlay.hidden) closeAutoRefreshDialog();
+    });
   }
   function treeItem(node) {
     return { name: node.dataset.name, path: node.dataset.path, isDir: node.dataset.isdir === '1' };
@@ -797,17 +974,44 @@
       // A file cannot be a base folder: use the folder that contains it.
       S.baseDir = isDir ? path : dirOf(path);
       saveSettings();
-      const prevActive = $('#tree .tree-node.active');
-      if (prevActive && prevActive !== node) prevActive.classList.remove('active');
-      node.classList.add('active');
+      // 'active' marks the base folder (see treeNodeHtml, which derives
+      // it from S.baseDir on every render). For a file that is its
+      // containing folder — not the file itself. Putting 'active' on
+      // the clicked file instead made a refresh move the highlight to
+      // the parent folder, as if the parent had become selected.
+      let activeNode = node;
+      if (!isDir) {
+        const children = node.closest('.tree-children');
+        const parentNode = children && children.parentElement &&
+          children.parentElement.querySelector(':scope > .tree-node');
+        activeNode = parentNode && parentNode.dataset.path === S.baseDir ? parentNode :
+          $$('#tree .tree-node').find((n) => n.dataset.isdir === '1' && n.dataset.path === S.baseDir) || null;
+      }
+      $$('#tree .tree-node.active').forEach((n) => n.classList.remove('active'));
+      if (activeNode) activeNode.classList.add('active');
       applyTreeSelection();
       toast(t('toast.baseSet', { path: S.baseDir }));
       // Clicking the row only selects / sets the base folder; folders open
       // solely via their ▶ toggle button.
     });
-    tree.addEventListener('dblclick', (e) => {
+    tree.addEventListener('dblclick', async (e) => {
       const node = e.target.closest('.tree-node');
       if (!node || node.classList.contains('loading')) return;
+      if (node.dataset.isdir === '1') {
+        // Double-clicking a folder opens it (instead of adding it to
+        // the rename box). Files keep the add-on-double-click behavior.
+        // The two preceding clicks have already selected the folder;
+        // make sure a multi-selection not containing it cannot sneak in.
+        if (!S.treeSelection.has(node.dataset.path)) {
+          S.treeSelection = new Set([node.dataset.path]);
+          treeAnchor = node.dataset.path;
+          applyTreeSelection();
+        }
+        const btn = node.querySelector('.tree-toggle');
+        if (btn && btn.classList.contains('empty')) return;
+        await expandNode(node.dataset.path, node);
+        return;
+      }
       addItems(selectedTreeItems(node));
     });
     tree.addEventListener('dragstart', (e) => {
@@ -823,7 +1027,7 @@
       try { e.dataTransfer.setData('text/plain', treeDrag.map((x) => x.path).join('\n')); } catch { /* ignore */ }
     });
     tree.addEventListener('dragend', () => { treeDrag = null; $('#rename-box').classList.remove('drop-active'); });
-    $('#mb-refresh').addEventListener('click', refreshTree);
+    $('#mb-refresh').addEventListener('click', () => refreshTree());
   }
 
   /* ---------------- undo / redo ---------------- */
@@ -1003,6 +1207,7 @@
       setLang(b.dataset.lang);
       $$('#lang-seg button').forEach((x) => x.classList.toggle('on', x.dataset.lang === I18N.lang));
       applyI18n();
+      populateAutoRefreshDialog(); syncAutoRefreshCustomRow();
       syncDetail(); syncRadios(); render(); refreshUpdateBanner();
       if (P) { applyI18n(pickerRoot); $('#pk-ok', pickerRoot) && ($('#pk-ok', pickerRoot).textContent = t('picker.select')); }
     }));
@@ -1117,15 +1322,17 @@
     loadSettings();
     bindChrome();
     syncRadios(); syncDetail(); syncInputs(); bindSettings(); bindDivider(); bindUpdate();
-    bindZoom(); bindSideResizer(); bindMenu(); bindTree();
+    bindZoom(); bindSideResizer(); bindMenu(); bindTree(); bindAutoRefresh();
     render();
     try {
       S.info = await API.info();
       if (!S.baseDir) S.baseDir = S.info.home || '/';
       renderTree();
+      restartAutoRefreshTimer();
       checkForUpdate();
     } catch (e) {
       toast(t('toast.err', { msg: e.message }), 'err');
+      restartAutoRefreshTimer();
     }
   })();
 })();

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>TabPage Renamer v1.3.1</title>
+<title>TabPage Renamer v1.4.0</title>
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
 <link rel="preload" href="/css/style.css" as="style">
 <link rel="preload" href="/js/i18n.js" as="script">
@@ -19,7 +19,7 @@
 <header class="titlebar" id="titlebar">
   <div class="title-left">
     <img class="app-icon" src="/icon.svg" alt="" width="22" height="22">
-    <span class="app-title">TabPage Renamer v1.3.1</span>
+    <span class="app-title">TabPage Renamer v1.4.0</span>
   </div>
   <div class="title-right">
     <div class="seg lang-seg" id="lang-seg" role="group" data-i18n-title="tb.lang">
@@ -34,6 +34,7 @@
   <button type="button" class="mb-btn" id="mb-sidebar" data-i18n-title="menu.sidebar"><span class="mb-ico">▤</span></button>
   <span class="mb-sep"></span>
   <button type="button" class="mb-btn" id="mb-refresh" data-i18n-title="menu.refresh"><span class="mb-ico">⟳</span></button>
+  <button type="button" class="mb-btn auto-refresh-btn" id="mb-auto-refresh" data-i18n-title="menu.autoRefresh"><span class="mb-ico">⟳</span><span data-i18n="menu.autoRefresh"></span><span class="auto-refresh-dot" id="mb-auto-refresh-dot" hidden>●</span></button>
   <div class="menubar-right">
     <button type="button" class="mb-btn" id="mb-update-check" data-i18n-title="menu.updateCheck"><span class="mb-ico">⤓</span></button>
   </div>
@@ -153,6 +154,31 @@
       </div>
     </section>
   </main>
+</div>
+
+<!-- ============ Auto refresh dialog ============ -->
+<div class="overlay" id="autorefresh-overlay" hidden>
+  <div class="modal auto-refresh-modal" role="dialog" aria-modal="true" aria-labelledby="autorefresh-title">
+    <div class="modal-head"><span id="autorefresh-title" data-i18n="autoRefresh.title"></span><button type="button" class="modal-close" id="ar-close" aria-label="×">×</button></div>
+    <div class="ar-body">
+      <label class="field"><span data-i18n="autoRefresh.label"></span>
+        <select id="ar-enabled">
+          <option value="on" data-i18n="autoRefresh.on"></option>
+          <option value="off" data-i18n="autoRefresh.off"></option>
+        </select>
+      </label>
+      <label class="field"><span data-i18n="autoRefresh.interval"></span>
+        <select id="ar-interval"></select>
+      </label>
+      <label class="field" id="ar-custom-row" hidden><span data-i18n="autoRefresh.customInterval"></span>
+        <input type="number" id="ar-custom" min="1" step="1" value="30"><span class="ar-unit" data-i18n="autoRefresh.unit"></span>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn" id="ar-cancel" data-i18n="picker.cancel"></button>
+      <button type="button" class="btn primary" id="ar-ok" data-i18n="autoRefresh.apply"></button>
+    </div>
+  </div>
 </div>
 
 <div id="picker-root"></div>

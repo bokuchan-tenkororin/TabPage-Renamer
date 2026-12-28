@@ -1,4 +1,4 @@
-# TabPage Renamer v1.3.1
+# TabPage Renamer v1.4.0
 
 ファイル名／フォルダ名を一括リネームするローカル Web アプリです。
 Node.js だけで動作し、npm パッケージは不要です。
