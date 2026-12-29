@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * TabPage Renamer v1.4.0 - local rename server (zero npm dependencies)
+ * TabPage Renamer v1.5.0 - local rename server (zero npm dependencies)
  * Serves the static app and exposes a small JSON API for filesystem listing
  * and batch renaming of files / folders on disk.
  */
@@ -15,7 +15,7 @@ const { spawn } = require('child_process');
 const { createUpdater } = require('./update.js');
 
 const APP_NAME = 'TabPage Renamer';
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const ROOT_DIR = __dirname;
 const HOST = '127.0.0.1';
 // Port precedence: CLI arg (node server.js 9000) > TPR_PORT env > default.
@@ -30,7 +30,16 @@ const updater = createUpdater({ rootDir: ROOT_DIR, version: VERSION, getPort: ()
 const MAX_BODY = 4 * 1024 * 1024;
 const MAX_ENTRIES = 20000;
 const ROOT_REAL = (() => { try { return fs.realpathSync(ROOT_DIR); } catch { return ROOT_DIR; } })();
-const JA_COLLATOR = new Intl.Collator('ja');
+// numeric: true makes digit runs compare by value, so "xxx.9.rar" sorts
+// before "xxx.10.rar" (plain lexicographic order would put "10" before "2").
+const JA_NUMERIC_COLLATOR = new Intl.Collator('ja', { numeric: true });
+function compareNames(a, b) {
+  const c = JA_NUMERIC_COLLATOR.compare(a, b);
+  if (c !== 0) return c;
+  // Numerically equal but textually different ("x01" vs "x1"): the collator
+  // returns 0, so fall back to a deterministic code-unit order for the tie.
+  return a < b ? -1 : a > b ? 1 : 0;
+}
 
 // Only the assets the UI actually loads are served statically. Everything
 // else in this folder (server.js, *.pid/*.port/*.log, Start/Stop scripts,
@@ -142,7 +151,7 @@ async function apiList(q) {
   }
   entries.sort((a, b) => {
     if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-    return JA_COLLATOR.compare(a.name, b.name);
+    return compareNames(a.name, b.name);
   });
   return {
     path: p,
@@ -561,6 +570,12 @@ async function opPick(body) {
       items.push({ name: path.basename(p) || p, path: p, isDir: st.isDirectory() });
     } catch { /* skip items that vanished meanwhile */ }
   }
+  // Match the in-app listing order (folders first, then natural name order)
+  // instead of the OS dialog's return order.
+  items.sort((a, b) => {
+    if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+    return compareNames(a.name, b.name);
+  });
   return { canceled: false, items };
 }
 
